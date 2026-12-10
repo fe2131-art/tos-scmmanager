@@ -1,0 +1,170 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Official SCM-Manager image
+    # (scmmanager/scm-manager on
+    # Docker Hub, the project's own
+    # image), version-pinned to the
+    # 3.12.4-alpine tag for amd64
+    # and arm64 (verified from the
+    # registry index), not latest.
+    # The image is bundled
+    # unmodified. SCM-Manager is a
+    # Git, Subversion and Mercurial
+    # repository server with a web
+    # UI in one container on this
+    # one HTTP port. No external
+    # database is used: repositories,
+    # users, configuration and the
+    # embedded database live in the
+    # TOS data folder (see below).
+    # SCM-Manager is AGPL-3.0
+    # licensed; the SCM-Manager name
+    # belongs to its owner (see the
+    # .lang, disclosed in all 26
+    # languages).
+    image: scmmanager/scm-manager:3.12.4-alpine
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # The TOS data folder is mounted
+    # at the image's own home path
+    # /var/lib/scm: it holds the
+    # repositories, users, plugin
+    # data, configuration, the
+    # embedded database and
+    # admin-password.txt (the
+    # generated first-start admin
+    # password, see below). The
+    # cache folder is mounted at
+    # /var/cache/scm/work, the
+    # image's own cache path. An
+    # empty data folder is safe:
+    # first start initializes
+    # everything (verified live).
+    # BACK UP the data folder and
+    # keep it private: anyone who
+    # can read it can read every
+    # repository and the admin
+    # password file. Deleting the
+    # app data folder deletes all
+    # repositories and accounts.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/var/lib/scm
+      - /Volume1/DockerAppData/__APP_ID__/cache:/var/cache/scm/work
+    # HTTP port only (8080 inside
+    # the container, the image's own
+    # port): the web UI is at
+    # http://<NAS>:18286/scm/ and
+    # the root path redirects there.
+    # Git, Subversion and Mercurial
+    # access uses the same HTTP
+    # port. This is plain HTTP:
+    # use it only on a trusted LAN
+    # and never expose it to the
+    # internet (see the .lang,
+    # disclosed in all 26
+    # languages).
+    ports:
+      - "18286:8080"
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+    # user: "0:0" is DELIBERATE and
+    # required for first start: the
+    # wrapper below must generate
+    # the admin password in the TOS
+    # data folder and chown the
+    # data and cache folders to the
+    # image's unprivileged user scm
+    # (uid 1000, the image's own
+    # USER; a TOS data folder
+    # created root-owned would
+    # otherwise be unwritable for
+    # the server); it then drops
+    # privileges with setpriv and
+    # SCM-Manager itself runs as
+    # uid 1000. This root-start
+    # reason is disclosed in the
+    # .lang and in the listing
+    # Remarks.
+    user: "0:0"
+    # No credential is packaged. On
+    # first start (no config/
+    # version.txt in the data
+    # folder yet) the wrapper
+    # generates a random
+    # 40-character password and
+    # stores it in
+    # admin-password.txt in the TOS
+    # data folder (mode 600). It is
+    # passed to SCM-Manager through
+    # its documented
+    # SCM_WEBAPP_INITIALPASSWORD
+    # setting, which creates the
+    # initial admin account
+    # "scmadmin" with that password
+    # and skips the startup-token
+    # wizard, so no token or
+    # password is printed to the
+    # container log (verified
+    # live). The setting is ignored
+    # once an account exists.
+    # Change the password in the
+    # web UI after first login and
+    # then delete
+    # admin-password.txt. Third-
+    # party API disclosure: by
+    # default SCM-Manager contacts
+    # plugin-center-api.
+    # scm-manager.org (plugin list,
+    # with version, OS, arch and
+    # JRE version), alerts.
+    # scm-manager.org,
+    # login-info.scm-manager.org
+    # and the scm-manager.org
+    # release feed; an admin can
+    # change or blank these URLs in
+    # the settings. Repository
+    # contents are not sent. This
+    # is disclosed in the .lang in
+    # all 26 languages.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        if [ ! -f /var/lib/scm/config/version.txt ] && [ ! -f /var/lib/scm/admin-password.txt ]; then
+          umask 077
+          head -c 200 /dev/urandom | tr -dc 'A-Za-z0-9' | head -c 40 > /var/lib/scm/admin-password.txt
+          chmod 600 /var/lib/scm/admin-password.txt
+        fi
+        if [ -f /var/lib/scm/admin-password.txt ]; then
+          SCM_WEBAPP_INITIALPASSWORD=$(cat /var/lib/scm/admin-password.txt)
+          export SCM_WEBAPP_INITIALPASSWORD
+        fi
+        chown -R 1000:1000 /var/lib/scm /var/cache/scm/work
+        exec setpriv --reuid=1000 --regid=1000 --clear-groups /opt/scm-server/bin/scm-server
+    healthcheck:
+      # The API index answers HTTP
+      # 200 once the server is up,
+      # including before the initial
+      # admin account is used. The
+      # image ships busybox wget
+      # (verified live). Proxy
+      # variables are unset first so
+      # the probe always goes
+      # directly to loopback.
+      # Verified live from a
+      # sidecar: exit 0 against the
+      # running server, exit 1
+      # against a wrong port.
+      test: ["CMD-SHELL", "unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; wget -q -O /dev/null http://127.0.0.1:8080/scm/api/v2/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+x-app-meta:
+  web:
+    port: 18286
+    protocol: http
