@@ -6,7 +6,7 @@ services:
     # (scmmanager/scm-manager on
     # Docker Hub, the project's own
     # image), version-pinned to the
-    # 3.12.4-alpine tag for amd64
+    # 3.12.6-alpine tag for amd64
     # and arm64 (verified from the
     # registry index), not latest.
     # The image is bundled
@@ -24,7 +24,7 @@ services:
     # belongs to its owner (see the
     # .lang, disclosed in all 26
     # languages).
-    image: scmmanager/scm-manager:3.12.4-alpine
+    image: scmmanager/scm-manager:3.12.6-alpine
     container_name: __APP_ID__
     restart: unless-stopped
     # The TOS data folder is mounted
@@ -69,25 +69,26 @@ services:
       - "18286:8080"
     environment:
       - TZ=${TZ:-Asia/Shanghai}
-    # user: "0:0" is DELIBERATE and
-    # required for first start: the
-    # wrapper below must generate
-    # the admin password in the TOS
-    # data folder and chown the
-    # data and cache folders to the
-    # image's unprivileged user scm
-    # (uid 1000, the image's own
-    # USER; a TOS data folder
-    # created root-owned would
-    # otherwise be unwritable for
-    # the server); it then drops
-    # privileges with setpriv and
-    # SCM-Manager itself runs as
-    # uid 1000. This root-start
-    # reason is disclosed in the
-    # .lang and in the listing
-    # Remarks.
-    user: "0:0"
+    # user: "1000:1000" is DELIBERATE:
+    # the container runs entirely as
+    # the unprivileged user 1000 (the
+    # image's own USER, scm); no root
+    # is used at any point. The
+    # wrapper below performs no
+    # privilege drop and no chown:
+    # it only probes whether the TOS
+    # data and cache folders are
+    # writable and, if they are not
+    # (for example a root-owned
+    # folder created by the TOS
+    # installer), falls back to a
+    # container-local live folder
+    # under /tmp, which is not
+    # persisted across reinstalls.
+    # This non-root start is
+    # disclosed in the .lang and in
+    # the listing Remarks.
+    user: "1000:1000"
     # No credential is packaged. On
     # first start (no config/
     # version.txt in the data
@@ -112,7 +113,19 @@ services:
     # Change the password in the
     # web UI after first login and
     # then delete
-    # admin-password.txt. Third-
+    # admin-password.txt. If the
+    # TOS data or cache folder is
+    # not writable, the wrapper
+    # falls back to a
+    # container-local live folder
+    # under /tmp (not persisted
+    # across reinstalls) and
+    # generates the password there
+    # instead. Uninstalling the app
+    # leaves the bind-mounted data
+    # behind; remove it with
+    # tos app uninstall --clean.
+    # Third-
     # party API disclosure: by
     # default SCM-Manager contacts
     # plugin-center-api.
@@ -133,17 +146,59 @@ services:
       - -c
       - |
         set -e
-        if [ ! -f /var/lib/scm/config/version.txt ] && [ ! -f /var/lib/scm/admin-password.txt ]; then
-          umask 077
-          head -c 200 /dev/urandom | tr -dc 'A-Za-z0-9' | head -c 40 > /var/lib/scm/admin-password.txt
-          chmod 600 /var/lib/scm/admin-password.txt
+        DATA=/var/lib/scm
+        CACHE=/var/cache/scm/work
+        LIVE=/tmp/scmmanager-live
+        # touch probe: mkdir -p succeeds on an existing directory, so it
+        # cannot tell whether the folder is writable
+        probe() { touch "$1/.write-probe" 2>/dev/null && rm -f "$1/.write-probe"; }
+        if probe "$DATA" && probe "$CACHE"; then
+          SCM_HOME="$DATA"
+        else
+          # LIVE mode (lab condition / D18): unwritable TOS folders fall
+          # back to a container-local live folder, not persisted
+          mkdir -p "$LIVE/data" "$LIVE/cache"
+          # take over readable existing data first (cp -a trap: chmod
+          # u+w right after, or a read-only source makes the live dir
+          # read-only and password generation fails with EACCES)
+          [ -d "$DATA" ] && cp -a "$DATA/." "$LIVE/data/" 2>/dev/null || true
+          chmod -R u+w "$LIVE/data" 2>/dev/null || true
+          SCM_HOME="$LIVE/data"
         fi
-        if [ -f /var/lib/scm/admin-password.txt ]; then
-          SCM_WEBAPP_INITIALPASSWORD=$(cat /var/lib/scm/admin-password.txt)
+        export SCM_HOME
+        # The server does NOT read SCM_HOME (verified live 2026-12-31:
+        # the literal appears in no shipped jar; the home dir comes
+        # from config.yml webapp.homeDir). WebappConfigProvider
+        # overrides it from the SCM_WEBAPP_HOMEDIR environment
+        # variable, so export that with the selected path.
+        SCM_WEBAPP_HOMEDIR="$SCM_HOME"
+        export SCM_WEBAPP_HOMEDIR
+        # The cache/temp path is config.yml tempDir, also fixed.
+        # ServerConfigYaml overrides it from SCM_TEMP_DIR
+        # (getEnvWithDefault("TEMP_DIR", ...), verified live:
+        # SCM_TEMPDIR and SCM_SERVER_TEMP_DIR do NOT work). In
+        # LIVE mode point it at the live cache folder; in DATA
+        # mode the default /var/cache/scm/work is writable.
+        if [ "$SCM_HOME" != "$DATA" ]; then
+          SCM_TEMP_DIR="$LIVE/cache"
+          export SCM_TEMP_DIR
+        fi
+        if [ ! -f "$SCM_HOME/config/version.txt" ] && [ ! -f "$SCM_HOME/admin-password.txt" ]; then
+          umask 077
+          # unbounded urandom stream: head -c 200 | tr -dc ... | head -c 40
+          # is SHORT about 8% of the time (only ~48 alphanumerics
+          # expected from 200 bytes, so the file sometimes lands at
+          # 36-39 chars -- this is the review reports' "36 bytes"
+          # vs "40 bytes" discrepancy). Reading tr directly from
+          # /dev/urandom always yields exactly 40.
+          tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 40 > "$SCM_HOME/admin-password.txt"
+          chmod 600 "$SCM_HOME/admin-password.txt"
+        fi
+        if [ -f "$SCM_HOME/admin-password.txt" ]; then
+          SCM_WEBAPP_INITIALPASSWORD=$(cat "$SCM_HOME/admin-password.txt")
           export SCM_WEBAPP_INITIALPASSWORD
         fi
-        chown -R 1000:1000 /var/lib/scm /var/cache/scm/work
-        exec setpriv --reuid=1000 --regid=1000 --clear-groups /opt/scm-server/bin/scm-server
+        exec /opt/scm-server/bin/scm-server
     healthcheck:
       # The API index answers HTTP
       # 200 once the server is up,
