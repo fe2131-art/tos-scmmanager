@@ -1,15 +1,19 @@
 # scmmanager for TOS 7 (TerraMaster App Center package)
 
-A TOS 7 Docker application package for scmmanager 3.12.4-alpine,
+A TOS 7 Docker application package for scmmanager 3.12.6-alpine,
 packaged unmodified from the official upstream Docker image.
 Official site: https://scm-manager.org/
 Help / documentation: https://github.com/scm-manager/scm-manager
+Source repository: https://github.com/fe2131-art/tos-scmmanager
 Publisher: fe2131-art
 
 ## Package contents
 
-The submitted package (`scmmanager-fe2131art.tar.gz`, attached to this
-repository's Releases) contains exactly four files at the root:
+The submitted package is released as `scmmanager_x86_64.tar.gz` and
+`scmmanager_aarch64.tar.gz` (attached to this repository's Releases) and
+submitted to the portal as `scmmanager-fe2131art_3.12.6-alpine_x86_64.tar.gz`
+and `scmmanager-fe2131art_3.12.6-alpine_aarch64.tar.gz`; it contains exactly
+four files at the root:
 `config.ini`, `scmmanager-fe2131art.lang`, `scmmanager-fe2131art.svg` and
 `docker-compose.yml`, per Chapter 9 of the TOS 7 Application
 Development Guide. This repository holds the package sources
@@ -18,7 +22,7 @@ licence text (`upstream-LICENSE.txt`).
 
 ## Privacy policy
 
-Privacy policy: this package stores all application data only in its TOS data folder on this NAS. The packager collects no personal data, and no data is shared with third parties except as stated in the third-party API disclosure below. Data is retained until the user deletes it in the application or uninstalls with data deletion; users can access, correct and delete their data through the application and the NAS file manager, which is also the deletion channel. Security measures: keep the NAS and this application updated and use it on a trusted network as described above. Licence: packaged unmodified from the official upstream Docker image under the AGPL-3.0 licence; the full licence text is in the public source repository (upstream-LICENSE.txt) and all trademarks belong to their owners. Third-party API disclosure: by default SCM-Manager contacts plugin-center-api.scm-manager.org (plugin list with version, OS, architecture and JRE version), alerts.scm-manager.org, login-info.scm-manager.org and the scm-manager.org release feed; an admin can change or blank these URLs in the settings, and repository contents are not sent. Root-start exemption: the wrapper must start as root to generate the admin password in the TOS data folder and chown the data and cache folders to the scm user; it then drops privileges with setpriv and SCM-Manager runs as the unprivileged scm user (uid 1000, the image's own USER).
+Privacy policy: this package stores all application data only in its TOS data folder on this NAS. The packager collects no personal data. Retention period: data is retained only until the user deletes it in the application or uninstalls with data deletion; nothing is retained by the packager. User rights: users can access, correct and delete all of their data at any time through the application and the NAS file manager. Deletion channel: delete the data in the application, remove the app data folder in the NAS file manager, or uninstall with data deletion. Third-party sharing: no data is shared with third parties except as stated in the third-party API disclosure below, and the data actually sent at runtime is limited to what that disclosure states. Security measures: keep the NAS and this application updated, protect the NAS account with a strong password, and use the application on a trusted network as described above. Privacy policy URL: https://github.com/fe2131-art/tos-scmmanager#privacy-policy Licence: packaged unmodified from the official upstream Docker image under the AGPL-3.0 licence; the full licence text and attribution are in the public source repository https://github.com/fe2131-art/tos-scmmanager (upstream-LICENSE.txt) and all trademarks belong to their owners. Third-party API disclosure: by default SCM-Manager contacts plugin-center-api.scm-manager.org (plugin list with version, OS, architecture and JRE version), alerts.scm-manager.org, login-info.scm-manager.org and the scm-manager.org release feed; an admin can change or blank these URLs in the settings, and repository contents are not sent.
 
 ## Licence
 
